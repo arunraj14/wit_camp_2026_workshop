@@ -1,9 +1,10 @@
-"""Where the model comes from: the workshop's Modal deployments (OpenAI-compatible, bearer token).
+"""Where the model comes from: your own API key for any LiteLLM provider, or a Modal deployment.
 
 The model is reached through LiteLLM and configured by environment variables, so the agent and the
-LLM judge follow whichever deployment was picked. The setup cell of the notebook calls
-``pick_backend``; CI and scripts set ``MODAL_URL`` and ``WORKSHOP_TOKEN`` (``configure_from_env``)
-or call ``use_modal`` directly. The optional self-deployed server (instructor repo) imports the
+LLM judge follow whichever model was picked. The notebook's setup cell calls ``use_api_key`` with
+the model string and key you give it (a free Gemini key is enough). CI and scripts set
+``CONCIERGE_MODEL`` and ``MODEL_API_KEY``, or ``MODAL_URL`` and ``WORKSHOP_TOKEN`` for an
+OpenAI-compatible deployment; ``configure_from_env`` reads either pair. The optional self-deployed server (instructor repo) imports the
 names it shares with the clients from here, so this module uses the standard library only.
 """
 
@@ -28,6 +29,9 @@ JUDGE_MODEL_ENV = "CONCIERGE_JUDGE_MODEL"
 BACKEND_ENV = "WORKSHOP_BACKEND"
 MODAL_URL_ENV = "MODAL_URL"
 MODAL_MODEL_ENV = "MODAL_MODEL"
+API_KEY_ENV = "MODEL_API_KEY"
+# A free key from Google AI Studio (https://aistudio.google.com/apikey) works with this model.
+DEFAULT_MODEL = "gemini/gemini-2.5-flash"
 HEALTH_TIMEOUT_S = 10
 # Where MODAL_URL and WORKSHOP_TOKEN can be kept for local runs, first one first: ``.env`` at the
 # repo root (git-ignored, never exported to the student repo), then a file outside the repo.
@@ -38,9 +42,10 @@ LOCAL_ENV_FILES = (
 
 NOT_CONFIGURED = (
     f"No model backend is configured. In the notebook, run the setup cell (section 0) first. "
-    f"Elsewhere, set {MODAL_URL_ENV} and {TOKEN_ENV}, or set {AGENT_MODEL_ENV} to a LiteLLM model "
-    f"string."
+    f"Elsewhere, set {AGENT_MODEL_ENV} to a LiteLLM model string (for example {DEFAULT_MODEL}) "
+    f"and {API_KEY_ENV} to its API key, or set {MODAL_URL_ENV} and {TOKEN_ENV}."
 )
+NO_API_KEY = "No API key given. Run this cell again and paste your API key."
 NO_ENDPOINT_ANSWERED = (
     "None of the workshop model endpoints answered. If the endpoint is starting up it answers "
     '503 "no upstreams available" for a minute or two: wait a minute, then run this cell again. '
@@ -181,12 +186,65 @@ def _forget_cached_agent() -> None:
         module.__dict__.pop("root_agent", None)
 
 
+def key_env_for(model: str) -> str:
+    """Name the environment variable LiteLLM reads the key from, for a ``provider/model`` string.
+
+    :param model: a LiteLLM model string such as ``gemini/gemini-2.5-flash``.
+    :return: ``GEMINI_API_KEY``, ``GROQ_API_KEY``, ``OPENROUTER_API_KEY``, ...
+    """
+    provider = model.split("/", 1)[0] if "/" in model else "gemini"
+    return f"{provider.upper()}_API_KEY"
+
+
+def use_api_key(model: str, key: str) -> str:
+    """Point agent and judge at ``model``, called with your own API key.
+
+    :param model: a LiteLLM model string, ``provider/model``.
+    :param key: the provider's API key; spaces and line breaks around it are dropped.
+    :return: the agent model string.
+    :raises RuntimeError: when no key was given.
+    """
+    key = (key or "").strip()
+    if not key:
+        raise RuntimeError(NO_API_KEY)
+    model = model.strip()
+    os.environ[key_env_for(model)] = key
+    os.environ[AGENT_MODEL_ENV] = model
+    os.environ.setdefault(JUDGE_MODEL_ENV, model)
+    os.environ[BACKEND_ENV] = f"api key ({model.split('/', 1)[0]})"
+    _forget_cached_agent()
+    return agent_model()
+
+
+def check_model(model: str) -> str | None:
+    """Send the model one short request, so a wrong key or model name shows up at setup.
+
+    :param model: the LiteLLM model string.
+    :return: None when the model answered, else the error, shortened.
+    """
+    import litellm  # not at the top: the self-deployed server imports this module without it
+
+    try:
+        litellm.completion(model=model, messages=[{"role": "user", "content": "Say OK."}],
+                           max_tokens=20, timeout=30)
+    except Exception as error:  # noqa: BLE001 - any failure is shown to the student as it is
+        return f"{type(error).__name__}: {str(error).splitlines()[0][:300]}"
+    return None
+
+
 def configure_from_env() -> None:
-    """Use the Modal deployment when ``MODAL_URL`` and ``WORKSHOP_TOKEN`` are set and no model was
-    chosen explicitly. This is how CI and fresh pytest processes pick up the backend."""
+    """Pick up the model from the environment. This is how CI and fresh pytest processes find it.
+
+    ``CONCIERGE_MODEL`` with ``MODEL_API_KEY``: that model, with that key. Otherwise ``MODAL_URL``
+    with ``WORKSHOP_TOKEN``: that deployment, unless a model was chosen explicitly.
+    """
+    model, key = os.environ.get(AGENT_MODEL_ENV), os.environ.get(API_KEY_ENV)
+    if model and key:
+        use_api_key(model, key)
+        return
     url, token = os.environ.get(MODAL_URL_ENV), os.environ.get(TOKEN_ENV)
     if url and token and AGENT_MODEL_ENV not in os.environ:
-        use_modal(url, token)
+        use_modal(url.strip(), token.strip())
 
 
 def pick_backend(modal_urls: list[str], token: str | None) -> tuple[str, str]:

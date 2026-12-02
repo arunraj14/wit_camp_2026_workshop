@@ -9,15 +9,22 @@ test that fails on a bad version of the agent and passes on a good one, like CI 
 
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/arunraj14/wit_camp_2026_workshop/blob/main/notebooks/workshop.ipynb)
 
-Run the notebook top to bottom, in pairs. The first cells install everything and connect to the
-workshop model (the token is on the slide). Nothing is installed on your laptop and you need no API
-key or cloud account, only a personal Google account for Colab.
+Run the notebook top to bottom. The first cells install everything and connect to a model with
+**your own API key**. A free key is enough: the simplest is a Gemini key from
+[Google AI Studio](https://aistudio.google.com/apikey) (sign in with a Google account, click
+**Create API key**, no credit card). Groq and OpenRouter free keys work too; see "Use your own
+model" below. Nothing is installed on your laptop.
+
+Stuck on a TODO? [`notebooks/workshop_solutions.ipynb`](notebooks/workshop_solutions.ipynb) has
+every answer:
+[![Open the solutions in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/arunraj14/wit_camp_2026_workshop/blob/main/notebooks/workshop_solutions.ipynb)
 
 ## What is in here
 
 | Folder | What it is |
 |---|---|
 | `notebooks/workshop.ipynb` | The workshop: run the agent, build the evaluation |
+| `notebooks/workshop_solutions.ipynb` | The same notebook with every TODO answered |
 | `concierge_agent/` | The agent, the *Workshop Concierge*: `agent.py`, the instructions in `prompts.py`, the tools in `tools_v1.py` (the version you start with) and `tools_v2.py` (the fixed version) |
 | `workshop_eval/` | Helpers for the evaluation: building cases, the grading settings, running an evaluation, checking the judge |
 | `data/` | The synthetic event the agent knows about: documents, a schedule and a registration list. All names are fictional |
@@ -27,7 +34,7 @@ key or cloud account, only a personal Google account for Colab.
 ## Hands-on 5: your own CI gate
 
 In Hands-on 5 you turn the gate into a real CI check on GitHub: every pull request runs the test,
-and a bad release goes red. Work in pairs, one GitHub account per pair, all in the browser.
+and a bad release goes red. All in the browser, with a GitHub account.
 
 1. **Fork** this repository: the **Fork** button at the top right. Keep "Copy the `main` branch
    only" ticked.
@@ -35,11 +42,12 @@ and a bad release goes red. Work in pairs, one GitHub account per pair, all in t
    *"I understand my workflows, go ahead and enable them"*, click it; if it shows *"Get started
    with GitHub Actions"*, there is nothing to do.
 3. **Give CI the model**: in your fork, **Settings → Secrets and variables → Actions**.
-   CI has **its own model and its own token**, not the ones you used in the notebook's setup.
-   The notebook's section 5 prints both names and the address; the token is on the slide.
-   - **Secrets** tab → *New repository secret*: name `WORKSHOP_TOKEN`, value: the **CI token**.
-   - **Variables** tab → *New repository variable*: name `MODAL_URL`, value: the **CI address**
-     (`https://arunrajtraining8--ep-model-lab-35b-server.eu-west.modal.direct`).
+   CI needs the same two things as the notebook's setup: the model name and your API key. The
+   notebook's section 5 prints both names and your model.
+   - **Secrets** tab → *New repository secret*: name `MODEL_API_KEY`, value: **your API key**
+     (only the key: no spaces, no line break). The secret stays hidden, also in the logs.
+   - **Variables** tab → *New repository variable*: name `CONCIERGE_MODEL`, value: the model,
+     for example `gemini/gemini-2.5-flash`.
 4. **Add the gate in a pull request**: **Add file → Create new file**, name it
    `.github/workflows/eval.yml`, paste the skeleton below and fill in the two TODOs. Choose
    *"Create a new branch for this commit and start a pull request"*.
@@ -67,9 +75,9 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     env:
-      MODAL_URL: ${{ vars.MODAL_URL }}             # step 3, Variables tab
-      WORKSHOP_TOKEN: ${{ secrets.WORKSHOP_TOKEN }}  # step 3, Secrets tab
-      EVAL_NUM_RUNS: "1"   # one run per case today: the model is shared. Real CI uses 3.
+      CONCIERGE_MODEL: ${{ vars.CONCIERGE_MODEL }}  # step 3, Variables tab
+      MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}     # step 3, Secrets tab
+      EVAL_NUM_RUNS: "1"   # one run per case: free API tiers have rate limits. Real CI uses 3.
     steps:
       - uses: actions/checkout@v4        # get the code
       - uses: actions/setup-python@v5    # install Python
@@ -84,20 +92,34 @@ jobs:
 | Nothing runs after you add the file | Actions not enabled (step 2), the file is not at `.github/workflows/eval.yml`, or TODO 1 does not include pull requests |
 | "Invalid workflow file" | YAML indentation (spaces, not tabs), or a TODO left as `...` |
 | "No model backend is configured" | The secret or the variable is missing or misspelled (step 3) |
-| "token refused (HTTP 401)" or every case without a score | The setup token was used: CI needs the **CI token** (step 3) |
+| "AuthenticationError", "API key not valid" or every case without a score | The key is wrong, has a space or line break, or does not match the provider in `CONCIERGE_MODEL` (step 3) |
+| "RateLimitError" (HTTP 429) | The free tier's limit was reached: wait a minute, then **Re-run jobs** |
 | Your pull request shows up on `arunraj14/…` | Close it and open it again with base repository = your fork |
-| "recorded as failed without producing any metric results" | The model server was busy: **Re-run jobs** |
+| "recorded as failed without producing any metric results" | The model did not answer (busy or rate-limited): **Re-run jobs** |
 
 ## Take it home
 
-The workshop model is shut down after the session, so at home you need a model of your own. The
-agent and the judge reach the model through LiteLLM, so any OpenAI-compatible endpoint works: set
-`MODAL_URL` and `WORKSHOP_TOKEN` to your own endpoint and its token, or set `CONCIERGE_MODEL` (and
-optionally `CONCIERGE_JUDGE_MODEL`) to any LiteLLM model string you have access to.
+### Use your own model
+
+The agent and the judge reach the model through [LiteLLM](https://docs.litellm.ai/docs/providers),
+so any provider it supports works. Set `CONCIERGE_MODEL` to a `provider/model` string and
+`MODEL_API_KEY` to that provider's key (optionally `CONCIERGE_JUDGE_MODEL` for a different judge).
+Free options:
+
+| Provider | Free key | `CONCIERGE_MODEL` |
+|---|---|---|
+| Google AI Studio | <https://aistudio.google.com/apikey> | `gemini/gemini-2.5-flash` |
+| Groq | <https://console.groq.com/keys> | `groq/llama-3.3-70b-versatile` |
+| OpenRouter | <https://openrouter.ai/keys> | `openrouter/<a model ending in :free>` |
+
+Free tiers have rate limits. If you see `RateLimitError` (HTTP 429), wait a minute and run again.
+Your own OpenAI-compatible server works too: set `MODAL_URL` and `WORKSHOP_TOKEN` instead.
+
+### Run the gate on your laptop
 
 ```bash
 pip install -r requirements.txt
-export MODAL_URL=https://your-endpoint.example WORKSHOP_TOKEN=your-token
+export CONCIERGE_MODEL=gemini/gemini-2.5-flash MODEL_API_KEY=your-key
 CONCIERGE_VERSION=v1 python -m pytest -m model    # fails: the bugs are caught
 CONCIERGE_VERSION=v2 python -m pytest -m model    # passes
 ```

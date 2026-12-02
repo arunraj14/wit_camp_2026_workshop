@@ -42,7 +42,7 @@ class NoThinkingLiteLlm(LiteLlm):
 
     With thinking on, the judge writes its reasoning into the reply and ADK cannot parse the
     verdicts, and the agent's answers get long and slow. The agent uses this class directly; ADK
-    builds the judge from a model string, so it is also registered for ``openai/...`` below.
+    builds the judge from a model string, so it is also registered for ``provider/...`` below.
     Other providers are left as they are (``chat_template_kwargs`` is a vLLM option).
     """
 
@@ -55,7 +55,9 @@ class NoThinkingLiteLlm(LiteLlm):
 
     @classmethod
     def supported_models(cls) -> list[str]:
-        return ["openai/.*"]
+        # Every ``provider/model`` string, so the judge gets the same timeout and retries (a free
+        # API tier answers 429 when it is busy, and a retry usually gets through).
+        return [*LiteLlm.supported_models(), r"[\w.-]+/.*"]
 
 
 LLMRegistry.register(NoThinkingLiteLlm)
