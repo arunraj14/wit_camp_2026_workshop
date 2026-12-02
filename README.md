@@ -36,6 +36,10 @@ every answer:
 In Hands-on 5 you turn the gate into a real CI check on GitHub: every pull request runs the test,
 and a bad release goes red. All in the browser, with a GitHub account.
 
+The answer is already in this repository: [`.github/workflows/eval.yml`](.github/workflows/eval.yml).
+To use it as it is, do steps 1–3, then skip to step 5. To build it yourself, first delete it in
+your fork (open the file, **⋯ → Delete file**, commit to `main`), then follow every step.
+
 1. **Fork** this repository: the **Fork** button at the top right. Keep "Copy the `main` branch
    only" ticked.
 2. **Check Actions** in your fork: open the **Actions** tab. If GitHub shows a green button

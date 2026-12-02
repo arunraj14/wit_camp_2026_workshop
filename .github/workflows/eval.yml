@@ -1,0 +1,25 @@
+name: eval
+
+# The answer to Hands-on 5: the regression gate from the workshop (see the README). It runs when the repository has a model to call: set the
+# variable CONCIERGE_MODEL and the secret MODEL_API_KEY (Settings > Secrets and variables > Actions).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    if: ${{ vars.CONCIERGE_MODEL != '' }}
+    env:
+      CONCIERGE_MODEL: ${{ vars.CONCIERGE_MODEL }}
+      MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+      EVAL_NUM_RUNS: "1"   # one run per case: free API tiers have rate limits; real CI uses 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -m model -v
